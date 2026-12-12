@@ -1,0 +1,21 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>回声 · AI Chat</title>
+  <link rel="stylesheet" href="./style.css">
+</head>
+<body>
+  <main>
+    <header class="top"><span class="mark" aria-hidden="true">〰</span><h1>回声</h1><span id="mode">连接中…</span></header>
+    <section id="messages" aria-label="对话"><p class="empty">提一个问题，看看它怎样回答。</p></section>
+    <form id="composer">
+      <label for="prompt">你的问题</label>
+      <textarea id="prompt" rows="2" maxlength="8000" required placeholder="输入问题，回车发送，Shift + 回车换行"></textarea>
+      <div class="actions"><span id="status" role="status"></span><button id="send" disabled>发送</button></div>
+    </form>
+  </main>
+  <script type="module" src="./app.js"></script>
+</body>
+</html>

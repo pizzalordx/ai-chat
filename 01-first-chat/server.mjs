@@ -1,0 +1,124 @@
+import { createServer } from 'node:http';
+import { readFile } from 'node:fs/promises';
+import { pathToFileURL } from 'node:url';
+import { requestCompletion } from './lib/provider.mjs';
+
+const assets = new Map([
+  ['/', ['index.html','text/html']], ['/index.html', ['index.html','text/html']],
+  ['/app.js', ['app.js','text/javascript']], ['/style.css', ['style.css','text/css']],
+]);
+
+export function readConfig(env) {
+  const key = env.OPENAI_API_KEY?.trim();
+  const model = env.OPENAI_MODEL?.trim();
+  if (!key && !model) return {mode:'demo', model:'本地演示'};
+  if (!key || !model) throw new Error('请同时设置 OPENAI_API_KEY 和 OPENAI_MODEL。');
+  const base = new URL(env.OPENAI_BASE_URL?.trim() || 'https://api.openai.com/v1');
+  const local = ['localhost','127.0.0.1','[::1]'].includes(base.hostname);
+  if ((base.protocol !== 'https:' && !(local && base.protocol === 'http:')) ||
+      base.username || base.password || base.search || base.hash) {
+    throw new Error('请填写 HTTPS 模型基础地址，本机模拟服务也可用 HTTP。');
+  }
+  return {mode:'live', key, model, endpoint:base.href.replace(/\/+$/, '') + '/chat/completions'};
+}
+
+class InputError extends Error {
+  constructor(status, message) { super(message); this.status = status; }
+}
+
+function json(res, status, data) {
+  res.writeHead(status, {'content-type':'application/json; charset=utf-8'});
+  res.end(JSON.stringify(data));
+}
+
+async function readMessages(req) {
+  if (req.headers['content-type']?.split(';')[0].trim() !== 'application/json') {
+    throw new InputError(415, '消息需要使用 JSON 格式。');
+  }
+  const chunks = [];
+  let bytes = 0;
+  for await (const chunk of req.iterator({destroyOnReturn:false})) {
+    bytes += chunk.length;
+    if (bytes > 256 * 1024) throw new InputError(413, '消息太长，请缩短后重试。');
+    chunks.push(chunk);
+  }
+  let input;
+  try { input = JSON.parse(Buffer.concat(chunks).toString('utf8')); }
+  catch { throw new InputError(400, '消息 JSON 无效。'); }
+  const message = input?.message;
+  if (typeof message !== 'string' || !message.trim() || message.length > 8000) {
+    throw new InputError(400, '请输入 1 至 8000 个字符。');
+  }
+  return [{role:'user', content:message.trim()}];
+}
+
+function demoReply(messages) {
+  const question = messages.at(-1).content;
+  if (question.includes('升级')) return '升级前先看两项。\n1. 核对版本说明里的不兼容改动。\n2. 用当前版本跑一遍关键测试，留下升级前可比较的结果。';
+  if (question.includes('缓存')) return '缓存会暂存一份常用数据，下次读取时可以少做一次计算。比如聊天页可以缓存头像，切换对话时无需重新下载。';
+  return '本地回声：' + question;
+}
+
+async function sendReply(res, config, messages, signal) {
+  if (config.mode === 'demo') return json(res, 200, {reply:demoReply(messages)});
+  const upstream = await requestCompletion(config, messages, signal);
+  if (!upstream.ok) throw new InputError(502, '模型服务返回 HTTP ' + upstream.status + '，请检查模型和额度。');
+  const data = await upstream.json();
+  const reply = data.choices?.[0]?.message?.content;
+  if (typeof reply !== 'string' || !reply.trim()) throw new Error('empty response');
+  json(res, 200, {reply});
+}
+
+export function createChatServer(config) {
+  return createServer(async (req, res) => {
+    res.setHeader('cache-control','no-store');
+    res.setHeader('x-content-type-options','nosniff');
+    const host = req.headers.host || '';
+    if (!/^(?:localhost|127\.0\.0\.1|\[::1\])(?::\d+)?$/.test(host) ||
+        (req.headers.origin && req.headers.origin !== 'http://' + host)) {
+      return json(res, 403, {error:'请从本机聊天页访问。'});
+    }
+    const path = req.url.split('?')[0];
+    try {
+      if (req.method === 'GET' && path === '/api/config') {
+        return json(res, 200, {mode:config.mode, model:config.model});
+      }
+      if (req.method === 'POST' && path === '/api/chat') {
+        const messages = await readMessages(req);
+        const controller = new AbortController();
+        res.once('close', () => controller.abort());
+        const signal = AbortSignal.any([controller.signal, AbortSignal.timeout(60000)]);
+        if (!res.destroyed) await sendReply(res, config, messages, signal);
+        return;
+      }
+      if (['GET','HEAD'].includes(req.method) && assets.has(path)) {
+        const [name, type] = assets.get(path);
+        const body = await readFile(new URL('./public/' + name, import.meta.url));
+        res.writeHead(200, {'content-type':type + '; charset=utf-8'});
+        return res.end(req.method === 'HEAD' ? undefined : body);
+      }
+      json(res, 404, {error:'没有这个接口。'});
+    } catch (error) {
+      if (!res.destroyed && !res.writableEnded) {
+        json(res, error.status || 502, {error:error instanceof InputError ? error.message : '模型服务未能返回有效回答，请检查配置或稍后重试。'});
+      }
+    }
+  });
+}
+
+if (process.argv[1] && pathToFileURL(process.argv[1]).href === import.meta.url) {
+  try {
+    const config = readConfig(process.env);
+    const port = Number(process.env.PORT || 3100);
+    if (!Number.isInteger(port) || port < 1 || port > 65535) throw new Error('PORT 需为 1–65535 的整数。');
+    const server = createChatServer(config);
+    server.on('error', error => {
+      console.error(error.code === 'EADDRINUSE' ? '端口已占用，请先停止前一课或修改 PORT。' : '本机服务启动失败。');
+      process.exitCode = 1;
+    });
+    server.listen(port, '127.0.0.1', () => console.log(config.model + ' · http://127.0.0.1:' + port));
+  } catch (error) {
+    console.error(error.message);
+    process.exitCode = 1;
+  }
+}
