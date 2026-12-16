@@ -1,0 +1,71 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>回声 · 多轮对话</title>
+  <link rel="stylesheet" href="./style.css">
+</head>
+<body>
+  <main>
+    <header class="top">
+      <svg class="mark" viewBox="0 0 36 36" aria-hidden="true">
+        <path d="M6 18q3-8 6 0t6 0 6 0 6 0"/>
+      </svg>
+      <h1>回声</h1>
+      <span id="mode">连接中…</span>
+      <a class="new-chat" href="./" target="_blank" rel="noopener" title="在新标签页开始一段空白对话">
+        <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M10 4v12M4 10h12"/></svg>新对话
+      </a>
+    </header>
+
+    <section id="messages" aria-label="对话" tabindex="0">
+      <div id="welcome">
+        <svg class="wave" viewBox="0 0 208 64" aria-hidden="true">
+          <path d="M4 32v1m8-4v7m8-11v15m8-18v21m8-16v11m8-8v5m8-13v21m8-30v39m8-49v59m8-51v43m8-31v19m8-13v7m8-10v13m8-20v27m8-34v41m8-44v47m8-40v33m8-23v13m8-9v5m8-10v15m8-20v25m8-25v25m8-19v13m8-9v5m8-4v3m8-2v1"/>
+        </svg>
+        <h2>你好，我是回声</h2>
+        <p id="hint"></p>
+        <div class="examples">
+          <button type="button" disabled>给我想十个早餐店名字。</button>
+          <button type="button" disabled>用一句话解释什么是缓存？</button>
+        </div>
+      </div>
+
+      <template id="turn">
+        <div class="turn">
+          <article class="message user">
+            <strong>你</strong>
+            <p class="question"></p>
+          </article>
+          <article class="message assistant">
+            <strong>回声</strong>
+            <span class="timing"></span>
+            <p class="answer"></p>
+            <p class="error" hidden></p>
+            <details class="context">
+              <summary>
+                <svg viewBox="0 0 20 20" aria-hidden="true"><path d="m6 5-5 5 5 5m8-10 5 5-5 5m-2-12-4 14"/></svg>
+                本轮请求<span class="count"></span>
+              </summary>
+              <ol aria-label="按发送顺序排列的消息"></ol>
+            </details>
+          </article>
+        </div>
+      </template>
+    </section>
+
+    <form id="composer">
+      <div class="actions">
+        <label for="prompt">你的问题</label>
+        <span id="status" role="status">刷新后清空对话</span>
+      </div>
+      <div class="input">
+        <textarea id="prompt" rows="2" maxlength="8000" required placeholder="输入问题，回车发送，Shift + 回车换行"></textarea>
+        <button id="send" disabled>发送<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 14V2m-5 5 5-5 5 5"/></svg></button>
+      </div>
+    </form>
+  </main>
+  <script type="module" src="./app.js"></script>
+</body>
+</html>
